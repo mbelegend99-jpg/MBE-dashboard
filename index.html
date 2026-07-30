@@ -1,0 +1,844 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>MBE Growth 대시보드 (원외용)</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/uplot@1.6.32/dist/uPlot.min.css" />
+<style>
+  :root {
+    --bg: #0f1420; --panel: #171d2b; --panel-2: #1e2536; --border: #2a3348;
+    --text: #e8ecf5; --text-dim: #8b93a7; --accent: #4f8cff;
+    --danger: #ff5566; --ok: #3ddc97; --warn: #ffb84d;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, "Segoe UI", "Malgun Gothic", sans-serif;
+    background: var(--bg); color: var(--text); height: 100vh; overflow: hidden;
+    display: flex; flex-direction: column; font-size: 13px;
+  }
+  #error-banner {
+    display: none; background: #4a1420; color: #ff8fab; border-bottom: 1px solid var(--danger);
+    padding: 8px 16px; font-size: 12px; white-space: pre-wrap;
+  }
+  header {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+    gap: 8px 16px; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  header h1 { font-size: 15px; margin: 0; font-weight: 600; white-space: nowrap; }
+  #statusbar { font-size: 12px; color: var(--text-dim); display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:4px; background: var(--danger); }
+  .dot.ok { background: var(--ok); }
+  .dot.warn { background: var(--warn); }
+  #notice {
+    background: rgba(79,140,255,0.1); border-bottom: 1px solid var(--border); color: var(--text-dim);
+    font-size: 11px; padding: 5px 16px; flex-shrink: 0;
+  }
+
+  #main-area { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+
+  .body-grid { display: flex; gap: 10px; padding: 10px 10px 6px; flex-wrap: wrap; flex: 65 1 0; min-height: 0; }
+  .chart-panel {
+    flex: 1 1 480px; min-width: 380px; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px; display: flex; flex-direction: column; min-height: 0;
+  }
+  .chart-toolbar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom: 6px; flex-shrink: 0; }
+  .chart-toolbar h2 { font-size: 13px; margin: 0; font-weight: 600; flex-shrink: 0; }
+  .chart-toolbar label { font-size: 11.5px; color: var(--text-dim); display:flex; align-items:center; gap:4px; cursor:pointer; }
+  .chart-toolbar .hint { font-size: 10.5px; color: var(--text-dim); margin-left: auto; }
+  .chart-body { display: flex; gap: 8px; flex: 1; min-height: 0; }
+  .chart-columns { width: 132px; flex-shrink: 0; overflow-y: auto; border-right: 1px solid var(--border); padding-right: 6px; }
+  .col-item {
+    display: flex; align-items: center; gap: 5px; padding: 3px 4px; border-radius: 4px;
+    background: var(--panel-2); color: var(--text); margin-bottom: 4px; font-size: 11px; cursor: pointer;
+  }
+  .col-item:hover { filter: brightness(1.2); }
+  .col-item input { margin: 0; }
+  .col-swatch { width: 9px; height: 9px; border-radius: 2px; flex-shrink: 0; }
+  .chart-wrap { flex: 1; min-width: 0; position: relative; }
+  .chart-wrap .u-over { cursor: crosshair; }
+  .chart-wrap .u-over.panning { cursor: grabbing; }
+
+  .body-grid-bottom { display: flex; gap: 8px; padding: 0 10px 8px; flex: 35 1 0; min-height: 0; overflow: hidden; }
+  .bottom-col { flex: 1; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+  .pressure-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px,1fr)); gap: 10px; flex-shrink: 0; }
+  .p-card {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px;
+    border-top: 4px solid var(--pcolor, var(--accent));
+  }
+  .p-card .label { font-size: 16px; color: var(--text); font-weight: 700; }
+  .p-card .value { font-size: 34px; font-weight: 800; margin-top: 8px; color: var(--pcolor, var(--text)); letter-spacing: 0.3px; }
+  .panel-box { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; min-height: 0; }
+  .panel-box h2 { font-size: 12px; margin: 0 0 4px; font-weight: 600; flex-shrink: 0; }
+  .panel-box.grow { flex: 1; }
+  #log-table-wrap { flex: 1; min-height: 190px; overflow-y: auto; }
+  table.plog { width: 100%; border-collapse: collapse; font-size: 10.5px; }
+  table.plog th, table.plog td { padding: 2px 6px; text-align: right; white-space: nowrap; }
+  table.plog th { color: var(--text-dim); font-weight: 500; position: sticky; top: 0; background: var(--panel); text-align: right; }
+  table.plog th:first-child, table.plog td:first-child { text-align: left; }
+  table.plog tr:nth-child(even) { background: var(--panel-2); }
+
+  #statusbar button {
+    background: var(--panel-2); border: 1px solid var(--border); color: var(--text);
+    border-radius: 14px; padding: 3px 10px; cursor: pointer; font-size: 11.5px;
+  }
+  #statusbar button:hover { border-color: var(--accent); }
+
+  #pressure-rules-modal {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6);
+    align-items: center; justify-content: center; z-index: 60;
+  }
+  #pressure-rules-box {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    padding: 18px; width: 540px; max-width: 92vw; max-height: 82vh; display: flex; flex-direction: column;
+  }
+  #pressure-rules-box h3 { margin: 0 0 4px; font-size: 15px; }
+  #pressure-rules-box .pr-sub { color: var(--text-dim); font-size: 11.5px; margin-bottom: 10px; }
+  .pr-header { display: flex; justify-content: space-between; align-items: flex-start; }
+  .pr-header button { background: var(--panel-2); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 3px 10px; cursor: pointer; }
+  #pr-rules-wrap { flex: 1; min-height: 60px; max-height: 220px; overflow-y: auto; margin: 6px 0 14px; border: 1px solid var(--border); border-radius: 8px; }
+  table.pr-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  table.pr-table th { text-align: left; color: var(--text-dim); font-weight: 500; padding: 6px 8px; position: sticky; top: 0; background: var(--panel); }
+  table.pr-table td { padding: 6px 8px; border-top: 1px solid var(--border); }
+  .pr-del-btn { background: rgba(255,85,102,0.12); border: 1px solid var(--danger); color: var(--danger); border-radius: 6px; padding: 2px 8px; cursor: pointer; font-size: 11px; }
+  .pr-del-btn:disabled { opacity: 0.5; cursor: default; }
+  .pr-empty-row td { color: var(--text-dim); text-align: center; padding: 14px; }
+  .pr-add-form { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .pr-add-form select, .pr-add-form input {
+    background: var(--panel-2); border: 1px solid var(--border); color: var(--text);
+    border-radius: 6px; padding: 5px 8px; font-size: 12px;
+  }
+  .pr-add-form input { width: 110px; }
+  .pr-add-form button {
+    background: var(--accent); border: none; color: white; border-radius: 6px;
+    padding: 6px 14px; cursor: pointer; font-size: 12px; font-weight: 600;
+  }
+  .pr-add-form button:disabled { opacity: 0.5; cursor: default; }
+  #pr-add-error { color: var(--danger); font-size: 11.5px; margin-top: 6px; min-height: 14px; }
+  #pr-relay-warning { color: var(--warn); font-size: 11px; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+
+<div id="error-banner"></div>
+<div id="notice">📡 이 페이지는 RIBER4의 최신 데이터를 GitHub Gist를 통해 주기적으로(약 45초 간격) 가져옵니다 — 실시간 로컬 대시보드보다 약간 지연될 수 있습니다.</div>
+
+<header>
+  <h1>🛰️ MBE Growth 대시보드 (원외용)</h1>
+  <div id="statusbar">
+    <span><span class="dot" id="conn-dot"></span><span id="conn-text">불러오는 중...</span></span>
+    <span id="lastupdate-text">마지막 갱신: -</span>
+    <span id="stale-warning" style="display:none;color:var(--danger);font-weight:600;"></span>
+    <button id="pressure-rules-btn">🎯 압력 알림 설정</button>
+  </div>
+</header>
+
+<div id="main-area">
+  <div class="body-grid">
+    <section class="chart-panel">
+      <div class="chart-toolbar">
+        <h2>🌡️ 온도 (°C)</h2>
+        <label><input type="checkbox" id="temp-live-toggle" checked /> 실시간</label>
+        <button id="reset-temp">줌 초기화</button>
+        <span class="hint">휠: Y 확대/축소 · 드래그: 영역 확대 · 휠클릭 드래그: 이동 · 더블클릭: 초기화</span>
+      </div>
+      <div class="chart-body">
+        <div class="chart-columns" id="temp-col-list"></div>
+        <div class="chart-wrap"><div id="temp-mount"></div></div>
+      </div>
+    </section>
+
+    <section class="chart-panel">
+      <div class="chart-toolbar">
+        <h2>🧭 압력 (Torr, 로그축)</h2>
+        <label><input type="checkbox" id="pressure-live-toggle" checked /> 실시간</label>
+        <button id="reset-pressure">줌 초기화</button>
+        <span class="hint">휠: Y 확대/축소 · 드래그: 영역 확대 · 휠클릭 드래그: 이동 · 더블클릭: 초기화</span>
+      </div>
+      <div class="chart-body">
+        <div class="chart-columns" id="pressure-col-list"></div>
+        <div class="chart-wrap"><div id="pressure-mount"></div></div>
+      </div>
+    </section>
+  </div>
+
+  <div class="body-grid-bottom">
+    <div class="bottom-col">
+      <div class="panel-box">
+        <h2>압력 현재값</h2>
+        <div class="pressure-cards" id="pressure-cards"></div>
+      </div>
+      <div class="panel-box grow">
+        <h2>압력 로그</h2>
+        <div id="log-table-wrap">
+          <table class="plog">
+            <thead><tr id="log-thead"></tr></thead>
+            <tbody id="log-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="pressure-rules-modal">
+  <div id="pressure-rules-box">
+    <div class="pr-header">
+      <div>
+        <h3>🎯 압력 도달 알림 설정</h3>
+        <div class="pr-sub">RIBER4가 최근 반영한 목록입니다 (최대 1~2분 지연). 설정한 압력값에
+          도달하면 대시보드/두레이로 알림이 갑니다.</div>
+      </div>
+      <button id="pr-modal-close">닫기</button>
+    </div>
+    <div id="pr-relay-warning" style="display:none;"></div>
+    <div id="pr-rules-wrap">
+      <table class="pr-table">
+        <thead><tr><th>항목</th><th>조건</th><th>목표값</th><th></th></tr></thead>
+        <tbody id="pr-rules-tbody"></tbody>
+      </table>
+    </div>
+    <div class="pr-add-form">
+      <select id="pr-add-column"></select>
+      <select id="pr-add-direction">
+        <option value="above">이상 (≥)</option>
+        <option value="below">이하 (≤)</option>
+      </select>
+      <input type="text" id="pr-add-target" placeholder="예: 1e-5" />
+      <button id="pr-add-btn">추가</button>
+    </div>
+    <div id="pr-add-error"></div>
+  </div>
+</div>
+
+<script>
+window.addEventListener('error', function (e) {
+  var b = document.getElementById('error-banner');
+  b.style.display = 'block';
+  b.textContent = '스크립트 오류: ' + (e.message || e.error) + '  (파일: ' + (e.filename||'-') + ':' + (e.lineno||'-') + ')';
+});
+</script>
+<script src="https://cdn.jsdelivr.net/npm/uplot@1.6.32/dist/uPlot.iife.min.js"></script>
+<script>
+(function () {
+"use strict";
+
+/* ============================================================
+   0. 여기만 채우면 됨 - push_dashboard_to_gist.py 로 올린 Gist의
+      해당 파일 "Raw" 버튼 눌러서 나오는 URL을 그대로 붙여넣기.
+      (gist.github.com 페이지에서, 파일 우측 상단 'Raw' 버튼 우클릭
+      -> 링크 주소 복사)
+   ============================================================ */
+const DEFAULT_GIST_RAW_URL = 'https://gist.githubusercontent.com/mbelegend99-jpg/d4c486a127e6fd62a4ebd8dfc4e73a50/raw/64de06b2a3938960dcd1823def87f54a0e48cfc0/mbe_dashboard_data.json';
+
+/* 압력 알림 규칙을 원외에서 추가/삭제하려면, cloudflare-worker/worker.js를
+   배포한 뒤 그 주소를 여기 넣으세요 (README 참고). 비워두면 "압력 알림 설정"
+   버튼에서 추가/삭제만 비활성화되고, 나머지 기능은 그대로 동작합니다. */
+const DEFAULT_COMMAND_RELAY_URL = '';
+
+/* URL에 ?gist=<raw_url> 붙여서 접속하면 그 값을 우선 사용 (여러 Gist 전환용) */
+const params = new URLSearchParams(location.search);
+const GIST_RAW_URL = params.get('gist') || DEFAULT_GIST_RAW_URL;
+const COMMAND_RELAY_URL = params.get('relay') || DEFAULT_COMMAND_RELAY_URL;
+
+const POLL_INTERVAL_MS = 45000;
+const STALE_AFTER_MS = 5 * 60 * 1000; // 5분 이상 갱신 안 되면 경고
+const DEFAULT_WINDOW_HOURS = 48;
+
+let CFG = { watched_columns: [], default_display_columns: [], friendly_names: {} };
+let TEMP_COLS = [];
+let PRESSURE_COLS = [];
+
+function friendlyName(col) { return (CFG.friendly_names && CFG.friendly_names[col]) || col; }
+
+function colorFor(col) {
+  let h = 0;
+  for (let i = 0; i < col.length; i++) h = (h * 31 + col.charCodeAt(i)) >>> 0;
+  const hue = h % 360;
+  return `hsl(${hue}, 70%, 60%)`;
+}
+
+function parseTsToEpochSec(raw) {
+  if (!raw) return null;
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}):(\d{2}):(\d{2})/.exec(raw.trim());
+  if (!m) return null;
+  const dd = m[1], mm = m[2], yyyy = m[3], HH = m[4], MM = m[5], SS = m[6];
+  const d = new Date(Number(yyyy), Number(mm) - 1, Number(dd), Number(HH), Number(MM), Number(SS));
+  const t = d.getTime();
+  return isNaN(t) ? null : t / 1000;
+}
+
+function fmtSci(v) {
+  if (v == null || isNaN(v)) return '-';
+  if (v === 0) return '0';
+  const exp = Math.floor(Math.log10(Math.abs(v)));
+  const mant = v / Math.pow(10, exp);
+  const supMap = { '-': '⁻', '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹' };
+  const expStr = String(exp).split('').map(c => supMap[c] || c).join('');
+  return `${mant.toFixed(2)}×10${expStr}`;
+}
+function fmtSciShort(v) {
+  if (v == null || isNaN(v) || v <= 0) return '';
+  const exp = Math.floor(Math.log10(v));
+  const mant = v / Math.pow(10, exp);
+  const supMap = { '-': '⁻', '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹' };
+  const expStr = String(exp).split('').map(c => supMap[c] || c).join('');
+  return `${mant.toFixed(1)}×10${expStr}`;
+}
+
+/* ============================================================
+   1. 데이터 버퍼 (로컬 대시보드와 동일 구조 - 매 폴링마다 통째로 교체)
+   ============================================================ */
+class SeriesBuffer {
+  constructor(cols, sanitize) {
+    this.cols = cols.slice();
+    this.sanitize = sanitize || (v => v);
+    this.ts = [];
+    this.vals = {};
+    for (const c of this.cols) this.vals[c] = [];
+    this.lastTs = null;
+  }
+  push(tsSec, valuesByCol) {
+    if (tsSec == null) return;
+    if (this.lastTs != null && tsSec <= this.lastTs) return;
+    this.ts.push(tsSec);
+    for (const c of this.cols) this.vals[c].push(this.sanitize(valOrNull(valuesByCol[c])));
+    this.lastTs = tsSec;
+  }
+  toUplotData() { return [this.ts, ...this.cols.map(c => this.vals[c])]; }
+}
+function valOrNull(v) { return (v === null || v === undefined || isNaN(v)) ? null : v; }
+
+/* ============================================================
+   2. LiveChart - 로컬 대시보드와 완전히 동일한 검증된 줌/팬/중앙고정 로직
+   ============================================================ */
+class LiveChart {
+  constructor(mountEl, cols, opts) {
+    this.mountEl = mountEl;
+    this.cols = cols;
+    this.isLog = !!opts.isLog;
+    this.allowYDrag = true;
+    this.defaultSpanSec = DEFAULT_WINDOW_HOURS * 3600;
+
+    this.liveMode = true;
+    this.windowSpanSec = this.defaultSpanSec;
+    this.latestTs = null;
+    this.xCenter = null;
+    this.xMin = null;
+    this.xMax = null;
+    this.yLocked = false;
+    this.yManual = null;
+
+    this.onLiveChange = opts.onLiveChange || function () {};
+
+    const series = [{}];
+    for (const c of cols) {
+      series.push({
+        label: friendlyName(c), stroke: colorFor(c), width: 2,
+        points: { show: false }, spanGaps: true,
+        show: (opts.initiallyShown || []).includes(c),
+      });
+    }
+
+    const wrapEl = mountEl.parentElement;
+    const width = Math.max(320, wrapEl.clientWidth || mountEl.clientWidth || 600);
+    const height = Math.max(180, wrapEl.clientHeight || 260);
+    const initialData = [[], ...cols.map(() => [])];
+
+    this.u = new uPlot({
+      width, height, series,
+      scales: {
+        x: { time: true, range: () => this._xRange() },
+        y: { distr: this.isLog ? 3 : 1, range: (u, dMin, dMax) => this._yRange(dMin, dMax) },
+      },
+      axes: [
+        { grid: { stroke: '#2a3348', width: 1 }, stroke: '#8b93a7', space: 70, font: '13px -apple-system, "Segoe UI", sans-serif' },
+        {
+          grid: { stroke: '#2a3348', width: 1 }, stroke: '#8b93a7',
+          size: this.isLog ? 84 : 60, font: '13px -apple-system, "Segoe UI", sans-serif',
+          values: (u, ticks) => ticks.map(v => this.isLog ? fmtSciShort(v) : (Math.round(v * 100) / 100)),
+        },
+      ],
+      cursor: { drag: { x: false, y: false } },
+      legend: { show: false },
+    }, initialData, mountEl);
+
+    this._attachDragZoom();
+    this._attachWheelAndPan();
+    this._attachDblClick();
+    this._attachResize();
+  }
+
+  _xRange() {
+    if (this.liveMode) {
+      const half = this.windowSpanSec / 2;
+      const end = this.latestTs != null ? this.latestTs : (Date.now() / 1000);
+      if (this.xCenter == null || end >= this.xCenter + half) this.xCenter = end;
+      this.xMin = this.xCenter - half;
+      this.xMax = this.xCenter + half;
+    }
+    if (this.xMin == null || this.xMax == null) {
+      const end = Date.now() / 1000;
+      this.xCenter = end;
+      this.xMin = end - this.defaultSpanSec / 2;
+      this.xMax = end + this.defaultSpanSec / 2;
+    }
+    return [this.xMin, this.xMax];
+  }
+
+  _yRange(dataMin, dataMax) {
+    if (this.yLocked && this.yManual) return this.yManual;
+    if (dataMin == null || dataMax == null || !isFinite(dataMin) || !isFinite(dataMax)) {
+      return this.isLog ? [1e-9, 1e-3] : [0, 1];
+    }
+    if (this.isLog) {
+      if (dataMin <= 0) dataMin = dataMax > 0 ? dataMax / 1000 : 1e-9;
+      if (dataMax <= dataMin) dataMax = dataMin * 10;
+      let lo = Math.log10(dataMin), hi = Math.log10(dataMax);
+      const MAX_DECADES = 15;
+      if (hi - lo > MAX_DECADES) { const mid = (lo + hi) / 2; lo = mid - MAX_DECADES / 2; hi = mid + MAX_DECADES / 2; }
+      const pad = Math.max((hi - lo) * 0.15, 0.25);
+      return [Math.pow(10, lo - pad), Math.pow(10, hi + pad)];
+    }
+    if (dataMax === dataMin) { const pad = Math.abs(dataMin) * 0.05 + 1; return [dataMin - pad, dataMax + pad]; }
+    const pad = (dataMax - dataMin) * 0.12;
+    return [dataMin - pad, dataMax + pad];
+  }
+
+  setData(uplotData, latestTs) {
+    if (latestTs != null) this.latestTs = latestTs;
+    this.u.setData(uplotData, true);
+  }
+  setColumnVisible(col, visible) {
+    const idx = this.cols.indexOf(col);
+    if (idx < 0) return;
+    this.u.setSeries(idx + 1, { show: visible });
+    this.u.setData(this.u.data, true);
+  }
+  setLive(live) {
+    if (live === this.liveMode) return;
+    if (!live) {
+      this.xMin = this.u.scales.x.min; this.xMax = this.u.scales.x.max;
+      this.windowSpanSec = this.xMax - this.xMin;
+    }
+    this.liveMode = live;
+    this.u.setData(this.u.data, true);
+    this.onLiveChange(this.liveMode);
+  }
+  resetView() {
+    this.liveMode = true;
+    this.windowSpanSec = this.defaultSpanSec;
+    this.xCenter = null;
+    this.yLocked = false; this.yManual = null;
+    this.u.setData(this.u.data, true);
+    this.onLiveChange(this.liveMode);
+  }
+  _freezeX(newMin, newMax) {
+    const MIN_SPAN = 10;
+    if (newMax - newMin < MIN_SPAN) { const mid = (newMin + newMax) / 2; newMin = mid - MIN_SPAN / 2; newMax = mid + MIN_SPAN / 2; }
+    this.xMin = newMin; this.xMax = newMax; this.windowSpanSec = newMax - newMin;
+    if (this.liveMode) { this.liveMode = false; this.onLiveChange(false); }
+    this.u.setData(this.u.data, true);
+  }
+  _lockY(newMin, newMax) {
+    if (this.isLog) {
+      const MIN_DECADES = 0.3, MAX_DECADES = 12;
+      if (newMin <= 0) newMin = newMax / 100;
+      let decades = Math.log10(newMax) - Math.log10(newMin);
+      if (decades < MIN_DECADES) { const mid = Math.sqrt(newMin * newMax); newMin = mid / Math.pow(10, MIN_DECADES / 2); newMax = mid * Math.pow(10, MIN_DECADES / 2); }
+      else if (decades > MAX_DECADES) { const mid = Math.sqrt(newMin * newMax); newMin = mid / Math.pow(10, MAX_DECADES / 2); newMax = mid * Math.pow(10, MAX_DECADES / 2); }
+    } else {
+      const MIN_SPAN = 0.5, MAX_SPAN = 1e9;
+      const span = newMax - newMin;
+      if (span < MIN_SPAN) { const mid = (newMin + newMax) / 2; newMin = mid - MIN_SPAN / 2; newMax = mid + MIN_SPAN / 2; }
+      else if (span > MAX_SPAN) { const mid = (newMin + newMax) / 2; newMin = mid - MAX_SPAN / 2; newMax = mid + MAX_SPAN / 2; }
+    }
+    this.yLocked = true; this.yManual = [newMin, newMax];
+    this.u.setData(this.u.data, true);
+  }
+  _attachDragZoom() {
+    const over = this.u.over;
+    const box = document.createElement('div');
+    box.style.cssText = 'position:absolute; border:1px solid #4f8cff; background:rgba(79,140,255,0.15); pointer-events:none; display:none; z-index:5;';
+    over.appendChild(box);
+    let dragging = false, startX = 0, startY = 0;
+    over.addEventListener('mousedown', e => {
+      if (e.button !== 0) return;
+      const rect = over.getBoundingClientRect();
+      startX = e.clientX - rect.left; startY = e.clientY - rect.top;
+      dragging = true;
+      box.style.left = startX + 'px'; box.style.top = startY + 'px';
+      box.style.width = '0px'; box.style.height = '0px'; box.style.display = 'block';
+    });
+    window.addEventListener('mousemove', e => {
+      if (!dragging) return;
+      const rect = over.getBoundingClientRect();
+      let curX = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+      let curY = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+      const left = Math.min(startX, curX), top = Math.min(startY, curY);
+      const w = Math.abs(curX - startX), h = Math.abs(curY - startY);
+      box.style.left = left + 'px'; box.style.top = top + 'px'; box.style.width = w + 'px';
+      box.style.height = (this.allowYDrag ? h : rect.height) + 'px';
+      if (!this.allowYDrag) box.style.top = '0px';
+    });
+    window.addEventListener('mouseup', e => {
+      if (!dragging || e.button !== 0) return;
+      dragging = false; box.style.display = 'none';
+      const left = parseFloat(box.style.left), top = parseFloat(box.style.top);
+      const w = parseFloat(box.style.width), h = parseFloat(box.style.height);
+      if (w < 6) return;
+      const xMin = this.u.posToVal(left, 'x'), xMax = this.u.posToVal(left + w, 'x');
+      this._freezeX(Math.min(xMin, xMax), Math.max(xMin, xMax));
+      if (this.allowYDrag && h >= 6) {
+        const yTop = this.u.posToVal(top, 'y'), yBot = this.u.posToVal(top + h, 'y');
+        this._lockY(Math.min(yTop, yBot), Math.max(yTop, yBot));
+      }
+    });
+  }
+  _attachWheelAndPan() {
+    const over = this.u.over;
+    let panning = false, panStartPx = 0, panStartMin = 0, panStartMax = 0, lastMiddleDownAt = 0;
+    over.addEventListener('wheel', e => {
+      if (panning || Date.now() - lastMiddleDownAt < 200) return;
+      e.preventDefault();
+      const rect = over.getBoundingClientRect();
+      const top = e.clientY - rect.top;
+      const yVal = this.u.posToVal(top, 'y');
+      const curMin = this.u.scales.y.min, curMax = this.u.scales.y.max;
+      if (curMin == null || curMax == null) return;
+      const factor = e.deltaY < 0 ? 0.82 : 1 / 0.82;
+      let newMin, newMax;
+      if (this.isLog && yVal > 0) {
+        const lv = Math.log10(yVal), l0 = Math.log10(curMin), l1 = Math.log10(curMax);
+        newMin = Math.pow(10, lv - (lv - l0) * factor); newMax = Math.pow(10, lv + (l1 - lv) * factor);
+      } else {
+        newMin = yVal - (yVal - curMin) * factor; newMax = yVal + (curMax - yVal) * factor;
+      }
+      this._lockY(newMin, newMax);
+    }, { passive: false });
+    over.addEventListener('mousedown', e => {
+      if (e.button !== 1) return;
+      e.preventDefault();
+      lastMiddleDownAt = Date.now();
+      panning = true; panStartPx = e.clientX;
+      panStartMin = this.u.scales.x.min; panStartMax = this.u.scales.x.max;
+      if (!this.yLocked) {
+        const yMin = this.u.scales.y.min, yMax = this.u.scales.y.max;
+        if (yMin != null && yMax != null) this._lockY(yMin, yMax);
+      }
+      over.classList.add('panning');
+    });
+    window.addEventListener('mousemove', e => {
+      if (!panning) return;
+      const rect = over.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const spanSec = panStartMax - panStartMin;
+      const dSec = ((e.clientX - panStartPx) / rect.width) * spanSec;
+      this._freezeX(panStartMin - dSec, panStartMax - dSec);
+    });
+    window.addEventListener('mouseup', e => {
+      if (e.button !== 1 || !panning) return;
+      panning = false; over.classList.remove('panning');
+    });
+    over.addEventListener('contextmenu', e => { if (panning) e.preventDefault(); });
+  }
+  _attachDblClick() { this.u.over.addEventListener('dblclick', () => this.resetView()); }
+  _attachResize() {
+    let raf = null;
+    const wrap = this.mountEl.parentElement;
+    new ResizeObserver(() => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = null;
+        const w = wrap.clientWidth, h = wrap.clientHeight;
+        if (w > 0 && h > 0) this.u.setSize({ width: w, height: h });
+      });
+    }).observe(wrap);
+  }
+}
+
+/* ============================================================
+   3. 컬럼 체크박스 목록 (로컬 대시보드와 동일)
+   ============================================================ */
+function buildColumnList(containerEl, cols, initiallyShown, onToggle) {
+  containerEl.innerHTML = '';
+  for (const col of cols) {
+    const id = 'col-' + col.replace(/[^a-zA-Z0-9]/g, '_');
+    const row = document.createElement('label');
+    row.className = 'col-item';
+    row.innerHTML =
+      '<input type="checkbox" id="' + id + '" ' + (initiallyShown.includes(col) ? 'checked' : '') + ' />' +
+      '<span class="col-swatch" style="background:' + colorFor(col) + '"></span>' +
+      '<span>' + friendlyName(col) + '</span>';
+    row.querySelector('input').addEventListener('change', e => onToggle(col, e.target.checked));
+    containerEl.appendChild(row);
+  }
+}
+
+/* ============================================================
+   4. 메인 - Gist 폴링
+   ============================================================ */
+let tempChart, pressureChart;
+let tempBuf, pressureBuf;
+let firstLoadDone = false;
+
+function setConn(ok, msg) {
+  document.getElementById('conn-dot').className = 'dot' + (ok ? ' ok' : '');
+  document.getElementById('conn-text').textContent = msg;
+}
+
+function setLastUpdateText(generatedAt) {
+  document.getElementById('lastupdate-text').textContent = '마지막 갱신: ' + (generatedAt || '-');
+  const staleEl = document.getElementById('stale-warning');
+  const t = generatedAt ? Date.parse(generatedAt) : NaN;
+  if (!isNaN(t) && Date.now() - t > STALE_AFTER_MS) {
+    staleEl.style.display = 'inline';
+    staleEl.textContent = '⚠ 데이터가 오래됨 (RIBER4의 중계 스크립트가 꺼져있을 수 있음)';
+  } else {
+    staleEl.style.display = 'none';
+  }
+}
+
+async function fetchGistSnapshot() {
+  const url = GIST_RAW_URL + (GIST_RAW_URL.includes('?') ? '&' : '?') + 'cb=' + Date.now();
+  const res = await fetch(url, { cache: 'no-store' });
+  if (!res.ok) throw new Error('Gist 요청 실패: HTTP ' + res.status);
+  return res.json();
+}
+
+function refreshCharts() {
+  tempChart.setData(tempBuf.toUplotData(), tempBuf.lastTs);
+  pressureChart.setData(pressureBuf.toUplotData(), pressureBuf.lastTs);
+}
+
+function rowValuesFromRecord(record, cols) {
+  const out = {};
+  for (const c of cols) out[c] = record.values ? record.values[c] : undefined;
+  return out;
+}
+
+function buildPressureCards() {
+  const wrap = document.getElementById('pressure-cards');
+  wrap.innerHTML = '';
+  for (const c of PRESSURE_COLS) {
+    const div = document.createElement('div');
+    div.className = 'p-card';
+    div.id = 'pcard-' + c.replace(/[^a-zA-Z0-9]/g, '_');
+    div.style.setProperty('--pcolor', colorFor(c));
+    div.innerHTML = '<div class="label">' + friendlyName(c) + '</div><div class="value">-</div>';
+    wrap.appendChild(div);
+  }
+}
+function renderPressureCards(values) {
+  if (!values) return;
+  for (const c of PRESSURE_COLS) {
+    const el = document.getElementById('pcard-' + c.replace(/[^a-zA-Z0-9]/g, '_'));
+    if (el) el.querySelector('.value').textContent = fmtSci(values[c]);
+  }
+}
+function buildLogTableHeader() {
+  const tr = document.getElementById('log-thead');
+  tr.innerHTML = '<th>시각</th>' + PRESSURE_COLS.map(c => '<th>' + friendlyName(c) + '</th>').join('');
+}
+function renderLogTable(rows) {
+  const tbody = document.getElementById('log-tbody');
+  tbody.innerHTML = '';
+  const slice = rows.slice(-500).reverse(); // 최신이 위로
+  for (const r of slice) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = '<td>' + r.timestamp + '</td>' +
+      PRESSURE_COLS.map(c => '<td>' + fmtSci(r.values[c]) + '</td>').join('');
+    tbody.appendChild(tr);
+  }
+}
+
+async function pollOnce() {
+  try {
+    const snap = await fetchGistSnapshot();
+
+    if (!firstLoadDone) {
+      CFG = snap;
+      TEMP_COLS = (snap.watched_columns || []).filter(c => !c.startsWith('Pressure.'));
+      PRESSURE_COLS = (snap.watched_columns || []).filter(c => c.startsWith('Pressure.'));
+      const defaultTemp = (snap.default_display_columns || []).filter(c => TEMP_COLS.includes(c));
+
+      tempBuf = new SeriesBuffer(TEMP_COLS);
+      pressureBuf = new SeriesBuffer(PRESSURE_COLS, v => (v == null || !isFinite(v) || v <= 0 || v > 1e6) ? null : v);
+
+      tempChart = new LiveChart(document.getElementById('temp-mount'), TEMP_COLS, {
+        isLog: false, initiallyShown: defaultTemp,
+        onLiveChange: live => { document.getElementById('temp-live-toggle').checked = live; },
+      });
+      pressureChart = new LiveChart(document.getElementById('pressure-mount'), PRESSURE_COLS, {
+        isLog: true, initiallyShown: PRESSURE_COLS,
+        onLiveChange: live => { document.getElementById('pressure-live-toggle').checked = live; },
+      });
+
+      buildColumnList(document.getElementById('temp-col-list'), TEMP_COLS, defaultTemp,
+        (col, on) => tempChart.setColumnVisible(col, on));
+      buildColumnList(document.getElementById('pressure-col-list'), PRESSURE_COLS, PRESSURE_COLS,
+        (col, on) => pressureChart.setColumnVisible(col, on));
+
+      buildPressureCards();
+      buildLogTableHeader();
+      buildPressureRuleColumnOptions();
+      wirePressureRulesModal();
+
+      document.getElementById('temp-live-toggle').addEventListener('change', e => tempChart.setLive(e.target.checked));
+      document.getElementById('pressure-live-toggle').addEventListener('change', e => pressureChart.setLive(e.target.checked));
+      document.getElementById('reset-temp').addEventListener('click', () => tempChart.resetView());
+      document.getElementById('reset-pressure').addEventListener('click', () => pressureChart.resetView());
+
+      firstLoadDone = true;
+    }
+
+    // 매 폴링마다 버퍼를 통째로 새로 채움 (Gist 자체가 항상 "최근 48시간 전체"를 담고 있으므로)
+    tempBuf = new SeriesBuffer(TEMP_COLS);
+    pressureBuf = new SeriesBuffer(PRESSURE_COLS, v => (v == null || !isFinite(v) || v <= 0 || v > 1e6) ? null : v);
+    for (const r of (snap.rows || [])) {
+      const ts = parseTsToEpochSec(r.timestamp);
+      if (ts == null) continue;
+      tempBuf.push(ts, rowValuesFromRecord(r, TEMP_COLS));
+      pressureBuf.push(ts, rowValuesFromRecord(r, PRESSURE_COLS));
+    }
+    refreshCharts();
+
+    if (snap.rows && snap.rows.length) {
+      const last = snap.rows[snap.rows.length - 1];
+      renderPressureCards(last.values);
+    }
+    renderLogTable(snap.rows || []);
+    renderPressureRulesTable(snap.pressure_rules || []);
+
+    setConn(true, '연결됨');
+    setLastUpdateText(snap.generated_at);
+  } catch (e) {
+    console.error(e);
+    setConn(false, '불러오기 실패 - 재시도 중...');
+  }
+}
+
+function init() {
+  if (!GIST_RAW_URL || GIST_RAW_URL.includes('여기에_')) {
+    const b = document.getElementById('error-banner');
+    b.style.display = 'block';
+    b.textContent = '설정 필요: 이 파일 상단의 DEFAULT_GIST_RAW_URL 에 Gist의 Raw 파일 URL을 넣어주세요.';
+    setConn(false, '설정 필요');
+    return;
+  }
+  pollOnce();
+  setInterval(pollOnce, POLL_INTERVAL_MS);
+}
+
+/* ============================================================
+   5. 압력 도달 알림 설정 (읽기: Gist 폴링 / 쓰기: Cloudflare Worker 경유)
+   ============================================================ */
+let sessionPassword = null; // 페이지를 새로고침하면 다시 물어봄 (저장 안 함)
+
+function buildPressureRuleColumnOptions() {
+  const sel = document.getElementById('pr-add-column');
+  sel.innerHTML = PRESSURE_COLS.map(c => '<option value="' + c + '">' + friendlyName(c) + '</option>').join('');
+}
+
+function renderPressureRulesTable(rules) {
+  const tbody = document.getElementById('pr-rules-tbody');
+  tbody.innerHTML = '';
+  if (!rules.length) {
+    tbody.innerHTML = '<tr class="pr-empty-row"><td colspan="4">설정된 알림이 없습니다.</td></tr>';
+    return;
+  }
+  for (const r of rules) {
+    const tr = document.createElement('tr');
+    const dirLabel = r.direction === 'above' ? '이상 (≥)' : '이하 (≤)';
+    tr.innerHTML =
+      '<td>' + friendlyName(r.column) + '</td>' +
+      '<td>' + dirLabel + '</td>' +
+      '<td>' + fmtSci(r.target) + '</td>' +
+      '<td><button class="pr-del-btn" data-id="' + r.id + '">삭제</button></td>';
+    tbody.appendChild(tr);
+  }
+  tbody.querySelectorAll('.pr-del-btn').forEach(btn => {
+    btn.addEventListener('click', () => sendPressureRuleCommand({ action: 'delete', rule_id: btn.dataset.id }, btn));
+  });
+}
+
+function ensurePassword() {
+  if (sessionPassword != null) return sessionPassword;
+  sessionPassword = window.prompt('압력 알림 관리 비밀번호를 입력하세요:') || '';
+  return sessionPassword;
+}
+
+async function sendPressureRuleCommand(body, triggerBtn) {
+  if (!COMMAND_RELAY_URL) {
+    alert('원외에서 규칙을 추가/삭제하려면 관리자가 command-relay 주소를 설정해야 합니다.');
+    return;
+  }
+  const password = ensurePassword();
+  if (!password) return; // 취소함
+
+  if (triggerBtn) triggerBtn.disabled = true;
+  try {
+    const res = await fetch(COMMAND_RELAY_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...body, password }),
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      if (res.status === 403) sessionPassword = null; // 비밀번호 틀렸으면 다음에 다시 물어보게
+      alert('요청 실패: ' + (data.error || ('HTTP ' + res.status)));
+      if (triggerBtn) triggerBtn.disabled = false;
+      return;
+    }
+    alert('요청이 접수되었습니다. RIBER4가 반영하기까지 최대 1~2분 걸릴 수 있어요.');
+    if (triggerBtn) triggerBtn.disabled = false;
+  } catch (e) {
+    alert('요청 실패: ' + e.message);
+    if (triggerBtn) triggerBtn.disabled = false;
+  }
+}
+
+function wirePressureRulesModal() {
+  const warnEl = document.getElementById('pr-relay-warning');
+  const addBtn = document.getElementById('pr-add-btn');
+  if (!COMMAND_RELAY_URL) {
+    warnEl.style.display = 'block';
+    warnEl.textContent = '⚠ 관리자가 command-relay 주소를 설정하지 않아, 이 페이지에서는 새 알림을 추가/삭제할 수 없습니다 (읽기만 가능).';
+    addBtn.disabled = true;
+  }
+
+  document.getElementById('pressure-rules-btn').addEventListener('click', () => {
+    document.getElementById('pressure-rules-modal').style.display = 'flex';
+  });
+  document.getElementById('pr-modal-close').addEventListener('click', () => {
+    document.getElementById('pressure-rules-modal').style.display = 'none';
+  });
+  document.getElementById('pressure-rules-modal').addEventListener('click', e => {
+    if (e.target.id === 'pressure-rules-modal') document.getElementById('pressure-rules-modal').style.display = 'none';
+  });
+
+  addBtn.addEventListener('click', () => {
+    const column = document.getElementById('pr-add-column').value;
+    const direction = document.getElementById('pr-add-direction').value;
+    const targetInput = document.getElementById('pr-add-target');
+    const targetRaw = targetInput.value.trim();
+    const errEl = document.getElementById('pr-add-error');
+    errEl.textContent = '';
+
+    const target = parseFloat(targetRaw);
+    if (!targetRaw || isNaN(target) || target <= 0) {
+      errEl.textContent = '목표값을 0보다 큰 숫자로 입력해주세요 (예: 1e-5, 0.00001).';
+      return;
+    }
+    sendPressureRuleCommand({ action: 'add', column, direction, target }, addBtn);
+    targetInput.value = '';
+  });
+}
+
+init();
+
+})();
+</script>
+</body>
+</html>
